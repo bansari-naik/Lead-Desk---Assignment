@@ -3,10 +3,13 @@ import { createApp } from '../server/app.js';
 import { createMailer } from '../server/lib/mailer.js';
 
 // Starts the API on a random port with a fresh in-memory database.
-export async function startTestServer({ clock } = {}) {
-  const db = openDb(':memory:');
-  migrate(db);
-  const app = createApp({ db, mailer: createMailer(db, { delayMs: 5 }), clock });
+export async function startTestServer({ clock, db, appDb } = {}) {
+  const ownsDb = !db;
+  if (ownsDb) {
+    db = openDb(':memory:');
+    migrate(db);
+  }
+  const app = createApp({ db: appDb ?? db, mailer: createMailer(appDb ?? db, { delayMs: 5 }), clock });
   const server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s));
   });
@@ -21,7 +24,14 @@ export async function startTestServer({ clock } = {}) {
     return { status: res.status, body: await res.json().catch(() => null) };
   }
 
-  return { db, request, close: () => new Promise((r) => server.close(r)) };
+  return {
+    db,
+    request,
+    async close() {
+      await new Promise((resolve) => server.close(resolve));
+      if (ownsDb) db.close();
+    },
+  };
 }
 
 export function addUser(db, { id, role, team }) {
